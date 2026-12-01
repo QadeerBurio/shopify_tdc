@@ -207,6 +207,8 @@ const ORDER_FIELDS = [
   "id",
   "order_number",
   "financial_status",
+  "fulfillment_status", // a cash-on-delivery order counts once it is fulfilled
+  "payment_gateway_names", // e.g. ["Cash on Delivery (COD)"]: tdc tells COD from paid gateways
   "cancelled_at",
   "created_at",
   "currency",
