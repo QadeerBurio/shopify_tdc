@@ -211,6 +211,7 @@ const ORDER_FIELDS = [
   "created_at",
   "currency",
   "total_price",
+  "total_line_items_price", // the subtotal before discounts (tdc's "bill")
   "subtotal_price",
   "total_discounts",
   "test",

@@ -150,14 +150,14 @@ test("orders sent to tdc carry only ids, payment state, totals and codes (no cus
     shop: "review.myshopify.com",
     topic: "ORDERS_UPDATED",
     order: {
-      id: 501, financial_status: "paid", total_price: "1600.00", currency: "PKR",
+      id: 501, financial_status: "paid", total_price: "1600.00", total_line_items_price: "2000.00", currency: "PKR",
       discount_codes: [{ code: "TDC10", amount: "400.00", type: "percentage" }],
       customer: { email: "buyer@example.com", first_name: "Ali" },
       billing_address: { phone: "0300" }, email: "buyer@example.com", line_items: [{ title: "x" }],
     },
   });
   const order = (sent as unknown as { order: Record<string, unknown> }).order;
-  assert.deepEqual(order, { id: 501, financial_status: "paid", total_price: "1600.00", currency: "PKR", discount_codes: [{ code: "TDC10", amount: "400.00", type: "percentage" }] });
+  assert.deepEqual(order, { id: 501, financial_status: "paid", total_price: "1600.00", total_line_items_price: "2000.00", currency: "PKR", discount_codes: [{ code: "TDC10", amount: "400.00", type: "percentage" }] });
   assert.ok(!JSON.stringify(sent).includes("buyer@example.com"));
 });
 
