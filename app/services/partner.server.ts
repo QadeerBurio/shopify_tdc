@@ -201,6 +201,33 @@ export async function startBrandConnection(shop: string): Promise<string | null>
 // Throws on failure so the caller can return 500 to Shopify,
 // triggering a retry.
 // ============================================================
+// Only what tdc's ROI needs leaves the app: ids, payment state, totals, currency and the discount codes. No
+// customer, address, e-mail, phone or line items (tdc keeps no Shopify customer data).
+const ORDER_FIELDS = [
+  "id",
+  "order_number",
+  "financial_status",
+  "cancelled_at",
+  "created_at",
+  "currency",
+  "total_price",
+  "subtotal_price",
+  "total_discounts",
+  "test",
+] as const;
+
+export function trimOrder(order: unknown): Record<string, unknown> {
+  const o = (order && typeof order === "object" ? order : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of ORDER_FIELDS) if (o[k] !== undefined) out[k] = o[k];
+  const codes = Array.isArray(o.discount_codes) ? o.discount_codes : [];
+  out.discount_codes = codes.map((d) => {
+    const c = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
+    return { code: c.code, amount: c.amount, type: c.type };
+  });
+  return out;
+}
+
 export async function forwardOrderToBackend(input: {
   shop: string;
   order: unknown;
@@ -224,7 +251,7 @@ export async function forwardOrderToBackend(input: {
       headers,
       body: JSON.stringify({
         shop: input.shop,
-        order: input.order,
+        order: trimOrder(input.order),
         topic: input.topic,
         webhookId: input.webhookId,
       }),
@@ -236,6 +263,23 @@ export async function forwardOrderToBackend(input: {
     throw new Error(
       `Backend order forward failed: ${response.status} ${body.slice(0, 200)}`
     );
+  }
+}
+
+// ============================================================
+// POST /api/shopify-app/uninstalled
+// Tells the backend the app was uninstalled from this shop: the brand's store connection is marked disconnected
+// and tdc stops creating codes for the shop. Idempotent on the backend. Throws on failure (Shopify retries).
+// ============================================================
+export async function notifyUninstalledToBackend(input: { shop: string }): Promise<void> {
+  const response = await fetchWithTimeout(`${BACKEND_API_URL}/api/shopify-app/uninstalled`, {
+    method: "POST",
+    headers: authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ shop: input.shop }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`Backend uninstall notice failed: ${response.status} ${body.slice(0, 200)}`);
   }
 }
 

@@ -136,3 +136,42 @@ test("retry never creates a missing Shopify discount or adopts another discount"
   operations.lookup = async () => ({ id: "different-discount", tags: [original.shopifyTag] });
   assert.equal(await syncDiscount({ ...original, shopifyDiscountId: "expected-id" }, false, operations), "conflict");
 });
+
+test("orders sent to tdc carry only ids, payment state, totals and codes (no customer data)", async (t) => {
+  const { forwardOrderToBackend } = await import("../app/services/partner.server");
+  let sent: Record<string, unknown> | null = null;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).pathname, "/api/shopify-app/order-webhook");
+    assert.equal((init.headers as Record<string, string>)["X-API-KEY"], "test-key");
+    sent = JSON.parse(String(init.body));
+    return Response.json({ success: true });
+  });
+  await forwardOrderToBackend({
+    shop: "review.myshopify.com",
+    topic: "ORDERS_UPDATED",
+    order: {
+      id: 501, financial_status: "paid", total_price: "1600.00", currency: "PKR",
+      discount_codes: [{ code: "TDC10", amount: "400.00", type: "percentage" }],
+      customer: { email: "buyer@example.com", first_name: "Ali" },
+      billing_address: { phone: "0300" }, email: "buyer@example.com", line_items: [{ title: "x" }],
+    },
+  });
+  const order = (sent as unknown as { order: Record<string, unknown> }).order;
+  assert.deepEqual(order, { id: 501, financial_status: "paid", total_price: "1600.00", currency: "PKR", discount_codes: [{ code: "TDC10", amount: "400.00", type: "percentage" }] });
+  assert.ok(!JSON.stringify(sent).includes("buyer@example.com"));
+});
+
+test("uninstall tells tdc with the shared key, and a failed notice throws so Shopify retries", async (t) => {
+  const { notifyUninstalledToBackend } = await import("../app/services/partner.server");
+  const context = t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(new URL(url).pathname, "/api/shopify-app/uninstalled");
+    assert.equal(init.method, "POST");
+    assert.equal((init.headers as Record<string, string>)["X-API-KEY"], "test-key");
+    assert.deepEqual(JSON.parse(String(init.body)), { shop: "review.myshopify.com" });
+    return Response.json({ success: true });
+  });
+  await notifyUninstalledToBackend({ shop: "review.myshopify.com" });
+  assert.equal(context.mock.callCount(), 1);
+  context.mock.mockImplementation(async () => new Response("down", { status: 503 }));
+  await assert.rejects(notifyUninstalledToBackend({ shop: "review.myshopify.com" }), /503/);
+});
